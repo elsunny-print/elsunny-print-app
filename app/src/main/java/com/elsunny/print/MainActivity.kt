@@ -18,6 +18,7 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
@@ -48,12 +49,20 @@ class MainActivity : Activity() {
     private fun baseLayout(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 64, 48, 48)
+            setPadding(48, 48, 48, 48)
             setBackgroundColor(Color.parseColor("#F2F5F9"))
         }
     }
 
-    private fun addButton(layout: LinearLayout, text: String, height: Int = 150): Button {
+    private fun showLayout(layout: LinearLayout) {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#F2F5F9"))
+            addView(layout)
+        }
+        setContentView(scroll)
+    }
+
+    private fun addButton(layout: LinearLayout, text: String, height: Int = 130): Button {
         val button = Button(this).apply {
             this.text = text
             textSize = 18f
@@ -61,7 +70,7 @@ class MainActivity : Activity() {
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, height
         )
-        params.setMargins(0, 0, 0, 24)
+        params.setMargins(0, 0, 0, 20)
         layout.addView(button, params)
         return button
     }
@@ -92,7 +101,7 @@ class MainActivity : Activity() {
         )
 
         for ((name, ip) in printers) {
-            val button = addButton(layout, "$name\n$ip", 190)
+            val button = addButton(layout, "$name\n$ip", 170)
             button.setOnClickListener {
                 selectedPrinter = name
                 selectedIp = ip
@@ -104,7 +113,7 @@ class MainActivity : Activity() {
             }
         }
 
-        setContentView(layout)
+        showLayout(layout)
     }
 
     private fun showPrintScreen() {
@@ -122,14 +131,14 @@ class MainActivity : Activity() {
             text = selectedIp
             textSize = 16f
             gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 28)
+            setPadding(0, 8, 0, 24)
         }
         layout.addView(ipLabel)
 
-        val testButton = addButton(layout, "اختبار الاتصال")
+        val testButton = addButton(layout, "اختبار الاتصال", 110)
         testButton.setOnClickListener { testPrinter() }
 
-        val fileButton = addButton(layout, "اختر ملف PDF أو صورة")
+        val fileButton = addButton(layout, "اختر ملف PDF أو صورة", 110)
         fileButton.setOnClickListener {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -143,7 +152,7 @@ class MainActivity : Activity() {
             text = "لسه مخترتش ملف"
             textSize = 16f
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 24)
+            setPadding(0, 0, 0, 20)
         }
         layout.addView(fileLabel)
 
@@ -151,34 +160,35 @@ class MainActivity : Activity() {
             text = "عدد النسخ: $copies"
             textSize = 18f
             gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 12)
         }
         layout.addView(copiesLabel)
 
-        val plusButton = addButton(layout, "نسخة زيادة +", 120)
+        val plusButton = addButton(layout, "نسخة زيادة +", 100)
         plusButton.setOnClickListener {
             copies++
             copiesLabel.text = "عدد النسخ: $copies"
         }
 
-        val minusButton = addButton(layout, "نسخة أقل -", 120)
+        val minusButton = addButton(layout, "نسخة أقل -", 100)
         minusButton.setOnClickListener {
             if (copies > 1) copies--
             copiesLabel.text = "عدد النسخ: $copies"
         }
 
-        colorButton = addButton(layout, "ألوان", 120)
+        colorButton = addButton(layout, "ألوان", 100)
         colorButton.setOnClickListener {
             colorMode = !colorMode
             colorButton.text = if (colorMode) "ألوان" else "أبيض وأسود"
         }
 
-        duplexButton = addButton(layout, "وش واحد", 120)
+        duplexButton = addButton(layout, "وش واحد", 100)
         duplexButton.setOnClickListener {
             duplex = !duplex
             duplexButton.text = if (duplex) "وش وضهر" else "وش واحد"
         }
 
-        val printButton = addButton(layout, "اطبع", 170)
+        val printButton = addButton(layout, "اطبع", 140)
         printButton.setOnClickListener {
             if (selectedFile == null) {
                 Toast.makeText(this, "اختر ملف الأول", Toast.LENGTH_SHORT).show()
@@ -191,14 +201,14 @@ class MainActivity : Activity() {
             text = ""
             textSize = 17f
             gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 24)
+            setPadding(0, 8, 0, 20)
         }
         layout.addView(status)
 
-        val backButton = addButton(layout, "رجوع للماكينات", 120)
+        val backButton = addButton(layout, "رجوع للماكينات", 100)
         backButton.setOnClickListener { showHome() }
 
-        setContentView(layout)
+        showLayout(layout)
     }
 
     private fun prepareImage(uri: Uri): ByteArray {
@@ -300,6 +310,73 @@ class MainActivity : Activity() {
                     val footer = "\r\n\u001B%-12345X@PJL EOJ\r\n\u001B%-12345X"
 
                     out.write(header.toByteArray(Charsets.US_ASCII))
+                    out.write(bytes)
+                    out.write(footer.toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                }
+                ok = true
+            } catch (e: Exception) {
+                error = e.message ?: "خطأ غير معروف"
+            }
+
+            runOnUiThread {
+                if (ok) {
+                    status.text = "✅ اتبعت الملف لـ $selectedPrinter"
+                    status.setTextColor(Color.parseColor("#1B7A2E"))
+                } else {
+                    status.text = "❌ فشل الإرسال: $error"
+                    status.setTextColor(Color.parseColor("#B00020"))
+                }
+            }
+        }.start()
+    }
+
+    private fun testPrinter() {
+        status.text = "جاري الاتصال بـ $selectedPrinter ..."
+        status.setTextColor(Color.BLACK)
+
+        Thread {
+            var ok = false
+            try {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(selectedIp, 9100), 3000)
+                    ok = socket.isConnected
+                }
+            } catch (e: Exception) {
+                ok = false
+            }
+            runOnUiThread {
+                if (ok) {
+                    status.text = "✅ $selectedPrinter متصلة وجاهزة"
+                    status.setTextColor(Color.parseColor("#1B7A2E"))
+                } else {
+                    status.text = "❌ مش عارف أوصل لـ $selectedPrinter"
+                    status.setTextColor(Color.parseColor("#B00020"))
+                }
+            }
+        }.start()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 100 && resultCode == RESULT_OK) {
+            selectedFile = data?.data
+            fileLabel.text = "الملف: " + getFileName(selectedFile)
+        }
+    }
+
+    private fun getFileName(uri: Uri?): String {
+        if (uri == null) return ""
+        var name = "ملف مختار"
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) {
+                name = cursor.getString(index)
+            }
+        }
+        return name
+    }
+}(header.toByteArray(Charsets.US_ASCII))
                     out.write(bytes)
                     out.write(footer.toByteArray(Charsets.US_ASCII))
                     out.flush()
