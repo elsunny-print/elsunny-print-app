@@ -2,8 +2,17 @@ package com.elsunny.print
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
@@ -11,8 +20,10 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import kotlin.math.max
 
 class MainActivity : Activity() {
 
@@ -190,20 +201,92 @@ class MainActivity : Activity() {
         setContentView(layout)
     }
 
+    private fun prepareImage(uri: Uri): ByteArray {
+        val maxSide = 2480
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) {
+            sample *= 2
+        }
+
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        var bitmap = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: throw Exception("مش عارف أقرا الصورة")
+
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                val orientation = contentResolver.openInputStream(uri)?.use {
+                    ExifInterface(it).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                } ?: ExifInterface.ORIENTATION_NORMAL
+
+                val degrees = when (orientation) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+                if (degrees != 0f) {
+                    val matrix = Matrix().apply { postRotate(degrees) }
+                    bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                }
+            } catch (e: Exception) {
+            }
+        }
+
+        val longest = max(bitmap.width, bitmap.height)
+        if (longest > maxSide) {
+            val ratio = maxSide.toFloat() / longest
+            bitmap = Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * ratio).toInt(),
+                (bitmap.height * ratio).toInt(),
+                true
+            )
+        }
+
+        if (!colorMode) {
+            val gray = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(gray)
+            val paint = Paint().apply {
+                colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+            }
+            canvas.drawBitmap(bitmap, 0f, 0f, paint)
+            bitmap = gray
+        }
+
+        val output = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)
+        return output.toByteArray()
+    }
+
     private fun printFile() {
         val uri = selectedFile ?: return
         val mime = contentResolver.getType(uri) ?: ""
-        val language = if (mime == "application/pdf") "PDF" else "JPEG"
+        val isPdf = mime == "application/pdf"
+        val language = if (isPdf) "PDF" else "JPEG"
 
-        status.text = "جاري إرسال الملف لـ $selectedPrinter ..."
+        status.text = "جاري تجهيز وإرسال الملف لـ $selectedPrinter ..."
         status.setTextColor(Color.BLACK)
 
         Thread {
             var ok = false
             var error = ""
             try {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw Exception("مش عارف أقرا الملف")
+                val bytes = if (isPdf) {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw Exception("مش عارف أقرا الملف")
+                } else {
+                    prepareImage(uri)
+                }
 
                 Socket().use { socket ->
                     socket.connect(InetSocketAddress(selectedIp, 9100), 5000)
