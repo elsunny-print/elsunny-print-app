@@ -172,12 +172,7 @@ class MainActivity : Activity() {
             if (selectedFile == null) {
                 Toast.makeText(this, "اختر ملف الأول", Toast.LENGTH_SHORT).show()
             } else {
-                val summary = "الماكينة: $selectedPrinter\n" +
-                    "النسخ: $copies\n" +
-                    (if (colorMode) "ألوان" else "أبيض وأسود") + "\n" +
-                    (if (duplex) "وش وضهر" else "وش واحد")
-                status.text = summary
-                status.setTextColor(Color.parseColor("#0B2C4A"))
+                printFile()
             }
         }
 
@@ -193,6 +188,54 @@ class MainActivity : Activity() {
         backButton.setOnClickListener { showHome() }
 
         setContentView(layout)
+    }
+
+    private fun printFile() {
+        val uri = selectedFile ?: return
+        val mime = contentResolver.getType(uri) ?: ""
+        val language = if (mime == "application/pdf") "PDF" else "JPEG"
+
+        status.text = "جاري إرسال الملف لـ $selectedPrinter ..."
+        status.setTextColor(Color.BLACK)
+
+        Thread {
+            var ok = false
+            var error = ""
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw Exception("مش عارف أقرا الملف")
+
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(selectedIp, 9100), 5000)
+                    val out = socket.getOutputStream()
+
+                    val header = "\u001B%-12345X@PJL JOB NAME=\"ElsnyPrint\"\r\n" +
+                        "@PJL SET COPIES=$copies\r\n" +
+                        "@PJL SET DUPLEX=${if (duplex) "ON" else "OFF"}\r\n" +
+                        "@PJL SET BINDING=LONGEDGE\r\n" +
+                        "@PJL ENTER LANGUAGE=$language\r\n"
+                    val footer = "\r\n\u001B%-12345X@PJL EOJ\r\n\u001B%-12345X"
+
+                    out.write(header.toByteArray(Charsets.US_ASCII))
+                    out.write(bytes)
+                    out.write(footer.toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                }
+                ok = true
+            } catch (e: Exception) {
+                error = e.message ?: "خطأ غير معروف"
+            }
+
+            runOnUiThread {
+                if (ok) {
+                    status.text = "✅ اتبعت الملف لـ $selectedPrinter"
+                    status.setTextColor(Color.parseColor("#1B7A2E"))
+                } else {
+                    status.text = "❌ فشل الإرسال: $error"
+                    status.setTextColor(Color.parseColor("#B00020"))
+                }
+            }
+        }.start()
     }
 
     private fun testPrinter() {
